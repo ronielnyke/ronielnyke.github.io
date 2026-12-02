@@ -34,7 +34,7 @@
     '#sw-bar{width:90px;height:3px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden;flex:none}#sw-fill{display:block;height:100%;width:0;background:linear-gradient(90deg,#6366f1,#f97316,#ffb44a)}',
     '#sw-hud button{all:unset;cursor:pointer;padding:5px 9px;border-radius:8px;background:rgba(255,255,255,.1);color:#fff;font-weight:600;font-size:12px;line-height:1}',
     '#sw-hud button:hover{background:rgba(255,255,255,.2)}#sw-hud button:focus-visible{outline:2px solid #f97316}',
-    '#sw-hud button.off{opacity:.55}',
+    '#sw-hud button.off{opacity:.55}#sw-hud button{white-space:nowrap}',
     '#sw-launch{all:unset;position:fixed;left:16px;bottom:16px;z-index:1040;display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:999px;cursor:pointer;color:#fff;font:600 13px/1 Inter,sans-serif;background:rgba(10,13,36,.82);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(8px);box-shadow:0 8px 28px rgba(0,0,0,.45);transition:transform .2s,border-color .2s}',
     '#sw-launch:hover{transform:translateY(-2px);border-color:#f97316}#sw-launch:focus-visible{outline:2px solid #f97316;outline-offset:3px}',
     '#sw-launch svg{width:18px;height:18px}',
@@ -45,6 +45,9 @@
     '#sw-log i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;vertical-align:middle}',
     '#sw-log em{font-style:normal;color:#fff;margin-right:6px}',
     '@keyframes swlog{from{opacity:0;transform:translateY(6px)}}',
+    '#sw-flash{position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(circle at 50% 45%,rgba(255,176,70,.4),rgba(99,102,241,.14) 45%,transparent 70%)}',
+    '#sw-root.flash #sw-flash{animation:swflash 1s ease-out}',
+    '@keyframes swflash{0%{opacity:0}18%{opacity:1}100%{opacity:0}}',
     '.sw-caret{display:inline-block;width:0;height:1em;vertical-align:text-bottom;position:relative}',
     '.sw-caret::after{content:"";position:absolute;left:1px;top:.05em;bottom:0;width:2px;background:#f97316;box-shadow:0 0 8px #f97316;animation:swblink .5s steps(1) infinite}',
     '@keyframes swblink{50%{opacity:0}}',
@@ -80,7 +83,7 @@
   root.id = 'sw-root';
   root.setAttribute('aria-hidden', 'true');
   root.innerHTML =
-    '<div id="sw-back"></div><canvas id="sw-fx"></canvas><div id="sw-scanline"></div><div id="sw-core">RNG</div>' +
+    '<div id="sw-back"></div><canvas id="sw-fx"></canvas><div id="sw-flash"></div><div id="sw-scanline"></div><div id="sw-core">RNG</div>' +
     '<div id="sw-layer"></div><div id="sw-log"></div>' +
     '<div id="sw-hud" role="toolbar" aria-label="Swarm Rebuild controls">' +
     '<div id="sw-dots"></div>' +
@@ -93,7 +96,6 @@
     '</div>';
   var $c = {}, $ = function (id) { return $c[id] || ($c[id] = root.querySelector('#' + id)); };
   var fxc = $('sw-fx'), ctx = fxc.getContext('2d');
-  if (!soundOn) { $('sw-snd').classList.add('off'); $('sw-snd').textContent = 'Sound off'; }
 
   /* ---------- state ---------- */
   var S = null;
@@ -102,7 +104,8 @@
   /* ---------- sound: synthesized with WebAudio (no files). On by default; browsers only allow audio after the first tap/click/key. ---------- */
   var soundOn = true;
   try { if (localStorage.getItem('rng-sw-sound') === 'off') soundOn = false; } catch (e) {}
-  var audio = null, master = null, noiseBuf = null, gateAt = {};
+  if (!soundOn) { $('sw-snd').classList.add('off'); $('sw-snd').textContent = 'Sound off'; }
+  var audio = null, master = null, rev = null, noiseBuf = null, gateAt = {}, drone = null;
   function ac() {
     if (!soundOn) return null;
     try {
@@ -112,37 +115,75 @@
         audio = new AC();
         master = audio.createGain(); master.gain.value = 0.6;
         var comp = audio.createDynamicsCompressor(); master.connect(comp); comp.connect(audio.destination);
-        var n = Math.floor(audio.sampleRate * 0.6), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0);
-        for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+        var n = Math.floor(audio.sampleRate * 0.6), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0), q;
+        for (q = 0; q < n; q++) d[q] = Math.random() * 2 - 1;
         noiseBuf = b;
+        // small "room": decaying stereo noise impulse
+        var rl = Math.floor(audio.sampleRate * 1.1), ib = audio.createBuffer(2, rl, audio.sampleRate);
+        for (var c = 0; c < 2; c++) { var id = ib.getChannelData(c); for (q = 0; q < rl; q++) id[q] = (Math.random() * 2 - 1) * Math.pow(1 - q / rl, 2.6); }
+        rev = audio.createConvolver(); rev.buffer = ib;
+        var rg = audio.createGain(); rg.gain.value = 0.5; rev.connect(rg); rg.connect(master);
       }
       if (audio.state === 'suspended') audio.resume();
       return audio.state === 'running' ? audio : null;
     } catch (e) { return null; }
   }
   function gate(k, ms) { var n = performance.now(); if (n - (gateAt[k] || 0) < ms) return false; gateAt[k] = n; return true; }
-  function tone(type, f0, f1, dur, vol, delay) {
+  function out(node, pan, wet) {
+    var last = node;
+    if (pan !== undefined && audio.createStereoPanner) { var pn = audio.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan)); last.connect(pn); last = pn; }
+    last.connect(master);
+    if (wet) { var w = audio.createGain(); w.gain.value = wet; last.connect(w); w.connect(rev); }
+  }
+  function panOf(x) { return Math.max(-0.9, Math.min(0.9, (x / Math.max(1, window.innerWidth)) * 2 - 1)); }
+  function tone(type, f0, f1, dur, vol, delay, pan, wet) {
     var a = ac(); if (!a) return;
     var t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t);
     if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.03);
+    o.connect(g); out(g, pan, wet); o.start(t); o.stop(t + dur + 0.03);
   }
-  function noise(dur, vol, freq, q, delay) {
+  function noise(dur, vol, freq, q, delay, pan, wet) {
     var a = ac(); if (!a) return;
     var t = a.currentTime + (delay || 0), s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
     s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q || 1;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.2); s.stop(t + dur + 0.03);
+    s.connect(f); f.connect(g); out(g, pan, wet); s.start(t, Math.random() * 0.2); s.stop(t + dur + 0.03);
   }
   var sfx = {
-    scan: function (dur) { tone('sawtooth', 90, 1100, dur, 0.04); tone('sine', 180, 2400, dur, 0.04); noise(dur, 0.05, 2200, 0.8); },
-    whoosh: function () { if (!gate('w', 90)) return; noise(0.14, 0.06, 700 + Math.random() * 1000, 1.2); },
-    key: function (nav) { if (!gate('k', 30)) return; noise(0.03, 0.1, nav ? 2200 : 3400, 3); tone('square', (nav ? 200 : 280) + Math.random() * 90, 110, 0.035, 0.025); },
-    done: function (i, nav) { if (!gate('d', 55)) return; var f = [262, 330, 392, 523, 659][i % 5] * (nav ? 1 : 1.5); tone('triangle', f, f, 0.16, 0.05); tone('sine', f * 2, f * 2, 0.1, 0.02); },
-    finish: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone('triangle', f, f, 0.55, 0.06, i * 0.09); tone('sine', f * 2, f * 2, 0.4, 0.02, i * 0.09); }); noise(0.6, 0.05, 6000, 0.6, 0.25); },
-    on: function () { tone('sine', 520, 780, 0.12, 0.06); }
+    scan: function (dur) { tone('sawtooth', 90, 1100, dur, 0.04, 0, 0, 0.25); tone('sine', 180, 2400, dur, 0.04, 0, 0, 0.3); noise(dur, 0.05, 2200, 0.8); },
+    boom: function () { tone('sine', 110, 38, 0.7, 0.2, 0, 0, 0.35); noise(0.5, 0.07, 300, 0.7, 0, 0, 0.4); },
+    whoosh: function (x) { if (!gate('w', 80)) return; noise(0.14, 0.06, 700 + Math.random() * 1000, 1.2, 0, panOf(x)); },
+    key: function (nav, x) { if (!gate('k', 30)) return; var pn = panOf(x); noise(0.03, 0.1, nav ? 2200 : 3400, 3, 0, pn); tone('square', (nav ? 200 : 280) + Math.random() * 90, 110, 0.035, 0.025, 0, pn); },
+    done: function (i, nav, x) { if (!gate('d', 55)) return; var f = [262, 330, 392, 523, 659][i % 5] * (nav ? 1 : 1.5), pn = panOf(x); tone('triangle', f, f, 0.18, 0.05, 0, pn, 0.35); tone('sine', f * 2, f * 2, 0.12, 0.02, 0, pn, 0.35); },
+    finish: function () {
+      tone('sine', 90, 36, 0.9, 0.22, 0, 0, 0.4);
+      [523, 659, 784, 1047, 1319].forEach(function (f, k) { tone('triangle', f, f, 0.7, 0.06, k * 0.08, (k - 2) * 0.35, 0.5); tone('sine', f * 2, f * 2, 0.5, 0.02, k * 0.08, (k - 2) * 0.35, 0.5); });
+      noise(0.8, 0.05, 6000, 0.6, 0.25, 0, 0.5);
+    },
+    on: function () { tone('sine', 520, 780, 0.12, 0.06); },
+    // low machine hum that rises while the swarm builds
+    droneStart: function () {
+      var a = ac(); if (!a || drone) return;
+      var o1 = a.createOscillator(), o2 = a.createOscillator(), f = a.createBiquadFilter(), g = a.createGain(), lfo = a.createOscillator(), lg = a.createGain(), t = a.currentTime;
+      o1.type = 'sawtooth'; o2.type = 'sawtooth'; o1.frequency.value = 55; o2.frequency.value = 55.6; f.type = 'lowpass'; f.frequency.value = 220; f.Q.value = 4;
+      lfo.frequency.value = 0.5; lg.gain.value = 70; lfo.connect(lg); lg.connect(f.frequency);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 1.2);
+      o1.connect(f); o2.connect(f); f.connect(g); out(g, 0, 0.2);
+      o1.start(t); o2.start(t); lfo.start(t);
+      drone = { o1: o1, o2: o2, lfo: lfo, f: f, g: g };
+    },
+    droneSet: function (p) {
+      if (!drone || !audio) return; var t = audio.currentTime;
+      drone.o1.frequency.setTargetAtTime(55 + p * 60, t, 0.3); drone.o2.frequency.setTargetAtTime(55.6 + p * 60.4, t, 0.3);
+      drone.f.frequency.setTargetAtTime(220 + p * 900, t, 0.3);
+    },
+    droneStop: function () {
+      if (!drone || !audio) { drone = null; return; }
+      var d = drone, t = audio.currentTime; drone = null;
+      try { d.g.gain.cancelScheduledValues(t); d.g.gain.setValueAtTime(Math.max(0.0001, d.g.gain.value), t); d.g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6); d.o1.stop(t + 0.7); d.o2.stop(t + 0.7); d.lfo.stop(t + 0.7); } catch (e) {}
+    }
   };
   // first tap / click / key unlocks audio (browser rule)
   var unlockEv = ['pointerdown', 'touchstart', 'keydown'];
@@ -230,7 +271,7 @@
       });
     }
 
-    S = { navCount: layers.filter(function (q) { return q.nav; }).length, layers: layers, agents: agents, sparks: [], next: 0, done: 0, phase: 'scan', t: 0, last: performance.now(), raf: 0, scrollTarget: 0, userScrollAt: 0, finishAt: 0, p3: 0 };
+    S = { navCount: layers.filter(function (q) { return q.nav; }).length, layers: layers, agents: agents, sparks: [], rings: [], next: 0, done: 0, phase: 'scan', t: 0, last: performance.now(), raf: 0, scrollTarget: 0, userScrollAt: 0, finishAt: 0, p3: 0 };
 
     layers.forEach(function (L) { L.el.style.visibility = 'hidden'; });
     set3D(true, 0);
@@ -260,6 +301,7 @@
   function stop() {
     if (!S) return;
     cancelAnimationFrame(S.raf);
+    sfx.droneStop();
     restore();
     showNav();
     S = null;
@@ -288,7 +330,7 @@
     var dist = Math.hypot(ag.fx - ag.x, ag.fy - ag.y);
     ag.dur = Math.max(0.2, Math.min(0.6, dist / 1900));
     ag.t0 = S.t; ag.st = 'fly';
-    sfx.whoosh();
+    sfx.whoosh(ag.x);
     if (!L.fixed) {
       var want = L.y - innerHeight * 0.38;
       if (want > S.scrollTarget) S.scrollTarget = want;
@@ -296,7 +338,17 @@
     return true;
   }
 
+  function finishFx() {
+    var W = innerWidth, H = innerHeight, k, n = LITE ? 30 : 90;
+    for (k = 0; k < 3; k++) S.rings.push({ x: W / 2, y: H * 0.45, r: -k * 70, life: 1, col: COLORS[k], big: true });
+    for (k = 0; k < n; k++) {
+      var a = Math.random() * 6.283, v = 140 + Math.random() * 380;
+      S.sparks.push({ x: W / 2, y: H * 0.45, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, life: 1.1, max: 1.1, col: COLORS[k % COLORS.length] });
+    }
+    root.classList.add('flash');
+  }
   function burst(x, y, col) {
+    if (S.rings.length < 26) S.rings.push({ x: x, y: y, r: 4, life: 1, col: col });
     if (LITE) return;
     for (var k = 0; k < 9; k++) {
       var a = Math.random() * 6.28, v = 40 + Math.random() * 120;
@@ -331,7 +383,7 @@
     var tp = L.tp;
     if (!tp || !tp.a) return;
     var n = Math.floor(tp.text.length * k);
-    if (n !== tp.n) { if (n % 2 === 0) sfx.key(L.nav); tp.n = n; }
+    if (n !== tp.n) { if (n % 2 === 0) sfx.key(L.nav, L.r.l + Math.min(L.r.w, 640) * k); tp.n = n; }
     tp.a.textContent = tp.text.slice(0, n); tp.b.textContent = tp.text.slice(n);
   }
   function endType(L) {
@@ -419,6 +471,25 @@
         ctx.strokeRect(Q.r.l + 0.5, qt + 0.5, Q.r.w, Q.r.h);
       }
     }
+    // energy beams: every agent is wired to the layer it is building
+    if (S.phase === 'build') {
+      ctx.lineWidth = 1.4;
+      for (i = 0; i < S.agents.length; i++) {
+        g = S.agents[i];
+        if (g.st !== 'build' || !g.task) continue;
+        var bb = vr(g.task), kb = Math.min(1, (S.t - g.t0) / Math.max(0.01, g.dur));
+        ctx.strokeStyle = rgba(g.col, 0.22 + 0.25 * Math.sin(S.t * 30 + i));
+        ctx.beginPath(); ctx.moveTo(g.x + 3, g.y + 3); ctx.lineTo(Math.max(bb.left, Math.min(bb.right, g.x)), Math.max(bb.top, Math.min(bb.bottom, g.y))); ctx.stroke(); // to the nearest edge of the layer
+        // build progress bar along the bottom edge of the layer
+        ctx.fillStyle = rgba(g.col, 0.9); ctx.fillRect(bb.left, bb.bottom - 2, bb.width * kb, 2);
+      }
+    }
+    // shockwave rings
+    for (i = 0; i < S.rings.length; i++) {
+      var rg = S.rings[i]; if (rg.r < 0) continue;
+      ctx.strokeStyle = rgba(rg.col, Math.max(0, rg.life) * (rg.big ? 0.7 : 0.55)); ctx.lineWidth = rg.big ? 3 : 1.6;
+      ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.r, 0, 6.283); ctx.stroke();
+    }
     // cursor trails
     ctx.lineCap = 'round'; ctx.lineWidth = 2;
     for (i = 0; i < S.agents.length; i++) {
@@ -456,6 +527,7 @@
       var sl = $('sw-scanline');
       sl.style.opacity = scanP < 1 ? 1 : 0;
       sl.style.top = (scanP * (H + 90) - 90) + 'px';
+      if (!LITE && scanP < 1) for (var sp2 = 0; sp2 < 2; sp2++) S.sparks.push({ x: Math.random() * W, y: scanP * (H + 90) + Math.random() * 6, vx: (Math.random() - 0.5) * 70, vy: -40 - Math.random() * 90, life: 0.5, max: 0.5, col: '#ff6b6b' });
       for (i = 0; i < S.agents.length; i++) {
         ag = S.agents[i];
         var ang = S.t * (1.2 + (i % 3) * 0.35) + ag.ph, rad = 38 + (i % 5) * 16 + Math.sin(S.t * 2 + ag.ph) * 10;
@@ -469,6 +541,7 @@
         $('sw-msg').innerHTML = '<span id="sw-ph">Navigation</span> &middot; <b id="sw-c">0</b> / ' + S.layers.length + ' layers';
         sl.style.opacity = 0;
         S.agents.forEach(function (g, k) { g.st = 'idle'; g.wait = k * 0.05; });
+        sfx.boom(); sfx.droneStart();
       }
     } else if (S.phase === 'build') {
       for (i = 0; i < S.agents.length; i++) {
@@ -509,7 +582,7 @@
             log(DT, ag, kindOf(DT), DT.tp ? DT.tp.text.trim().length + ' chars' : Math.round(rb.width) + '×' + Math.round(rb.height));
             DT.done = true; DT.busy = false;
             burst(Math.max(rb.left + 4, Math.min(rb.right, ag.x)), Math.max(rb.top + 4, Math.min(rb.bottom, ag.y)), ag.col);
-            sfx.done(S.done, DT.nav);
+            sfx.done(S.done, DT.nav, ag.x);
             S.done++;
             ag.box.style.display = 'none'; ag.task = null; ag.st = 'idle'; ag.wait = 0;
           }
@@ -532,12 +605,12 @@
         $('sw-3d').innerHTML = ' &middot; 3D <b>' + pct + '%</b>';
       }
       // the 3D scene is rebuilt in step with the page
-      S.p3 = prog;
+      S.p3 = prog; if (gate('dr', 250)) sfx.droneSet(prog);
       set3D(true, prog);
 
       if (S.done >= S.layers.length && !S.finishAt) {
         S.finishAt = S.t;
-        sfx.finish();
+        sfx.finish(); sfx.droneStop(); finishFx();
         restore();
         set3D(true, 1);
         $('sw-msg').innerHTML = 'Rebuild complete &middot; <b>' + S.layers.length + '</b> layers';
@@ -570,6 +643,11 @@
       var sk = S.sparks[i];
       sk.life -= rdt; sk.x += sk.vx * rdt; sk.y += sk.vy * rdt; sk.vy += 220 * rdt;
       if (sk.life <= 0) S.sparks.splice(i, 1);
+    }
+    for (i = S.rings.length - 1; i >= 0; i--) {
+      var rn = S.rings[i];
+      rn.r += (rn.big ? 620 : 150) * rdt; if (rn.r > 0) rn.life -= rdt * (rn.big ? 0.8 : 1.9);
+      if (rn.life <= 0) S.rings.splice(i, 1);
     }
     draw(scanP);
 
