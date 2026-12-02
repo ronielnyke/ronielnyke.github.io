@@ -113,6 +113,7 @@
         var AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         audio = new AC();
+        audio.onstatechange = onAudioState;
         master = audio.createGain(); master.gain.value = 0.6;
         var comp = audio.createDynamicsCompressor(); master.connect(comp); comp.connect(audio.destination);
         var n = Math.floor(audio.sampleRate * 0.6), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0), q;
@@ -124,10 +125,17 @@
         rev = audio.createConvolver(); rev.buffer = ib;
         var rg = audio.createGain(); rg.gain.value = 0.5; rev.connect(rg); rg.connect(master);
       }
-      if (audio.state === 'suspended') audio.resume();
+      if (audio.state === 'suspended') { var rp = audio.resume(); if (rp && rp.catch) rp.catch(function () {}); }
       return audio.state === 'running' ? audio : null;
     } catch (e) { return null; }
   }
+  function onAudioState() {
+    if (!audio || audio.state !== 'running') return;
+    var h = document.getElementById('sw-hint'); if (h) h.textContent = '';
+    if (S && S.phase === 'build' && !S.finishAt) { sfx.droneStart(); sfx.droneSet(S.p3 || 0); }   // joined late: start the hum now
+  }
+  // sound starts by itself as soon as the browser allows it: retry quietly until it does
+  setInterval(function () { if (soundOn && S && (!audio || audio.state !== 'running')) ac(); }, 350);
   function gate(k, ms) { var n = performance.now(); if (n - (gateAt[k] || 0) < ms) return false; gateAt[k] = n; return true; }
   function out(node, pan, wet) {
     var last = node;
@@ -186,7 +194,7 @@
     }
   };
   // first tap / click / key unlocks audio (browser rule)
-  var unlockEv = ['pointerdown', 'touchstart', 'keydown'];
+  var unlockEv = ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'click', 'keydown'];
   function unlock() {
     if (ac()) { unlockEv.forEach(function (ev) { window.removeEventListener(ev, unlock, true); }); var m = document.getElementById('sw-hint'); if (m) m.textContent = ''; }
   }
