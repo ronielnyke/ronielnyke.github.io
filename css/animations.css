@@ -1,0 +1,24 @@
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shine { to { background-position: 250% center; } }
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes wheel { to { transform: translateY(16px); opacity: 0; } }
+@keyframes bob { 50% { transform: translateY(-10px) scale(1.05); } }
+@keyframes ping { 70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); } 100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); } }
+@keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes pfloat { 0%, 100% { transform: translateY(0) rotateY(-4deg) rotateX(1deg); } 50% { transform: translateY(-14px) rotateY(4deg) rotateX(-1deg); } }
+@keyframes pshadow { 0%, 100% { transform: scale(1); opacity: 0.9; } 50% { transform: scale(0.82); opacity: 0.55; } }
+@keyframes gloss { 0%, 55% { transform: translateX(-70%); } 85%, 100% { transform: translateX(70%); } }
+@keyframes ringa { from { transform: rotateX(72deg) rotateZ(0); } to { transform: rotateX(72deg) rotateZ(360deg); } }
+@keyframes ringb { from { transform: rotateY(72deg) rotateZ(0); } to { transform: rotateY(72deg) rotateZ(-360deg); } }
+@keyframes tfloat { 0%, 100% { transform: translate3d(0, 0, var(--z)); } 50% { transform: translate3d(0, -14px, var(--z)); } }
+@keyframes tilein { from { opacity: 0; transform: translate3d(0, 30px, calc(var(--z) - 90px)) scale(0.6) rotateX(40deg); } to { opacity: 1; transform: translate3d(0, 0, var(--z)); } }
+@keyframes marquee { to { transform: translateX(-50%); } }
+.reveal { opacity: 0; transform: translateY(40px) scale(0.97); transition: opacity 0.8s ease, transform 0.8s var(--ease); will-change: opacity, transform; }
+.reveal.in { opacity: 1; transform: none; }
+.page-in main { animation: pagein 0.7s var(--ease) both; }
+@keyframes pagein { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal { opacity: 1; transform: none; }
+  .tile3d { opacity: 1; }
+}
