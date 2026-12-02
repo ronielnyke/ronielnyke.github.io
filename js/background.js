@@ -122,7 +122,9 @@
     function addPart(mesh, wireGeo, start, color, base) {
       var w = new THREE.Mesh(wireGeo, new THREE.MeshBasicMaterial({ color: color, wireframe: true, transparent: true, opacity: 0.9, fog: false, depthWrite: false }));
       mesh.add(w);
-      var pt = { m: mesh, w: w, base: base || 1, cur: 1, start: start };
+      var vp = new THREE.Points(wireGeo, new THREE.PointsMaterial({ color: 0xffb066, size: small ? 0.07 : 0.055, sizeAttenuation: true, transparent: true, opacity: 1, fog: false, depthWrite: false }));
+      mesh.add(vp);
+      var pt = { m: mesh, w: w, v: vp, base: base || 1, cur: 1, start: start };
       parts.push(pt); return pt;
     }
     var knotPart = addPart(knot, new THREE.TorusKnotGeometry(1.5, 0.34, 90, 10), 0.0, 0xff9a3c, 1);
@@ -132,6 +134,19 @@
     tiles.forEach(function (m, i) { addPart(m, new THREE.BoxGeometry(1.1, 1.1, 0.4, 3, 3, 1), 0.4 + i * 0.1, 0x7c9cff, m.scale.x); });
     beads.forEach(function (m, i) { addPart(m, new THREE.SphereGeometry(m.geometry.parameters.radius, 10, 8), 0.6 + i * 0.08, 0xff9a3c, 1); });
     var dustK = 1;
+
+    /* Blender-style viewport floor: grid with the red X axis and green Z axis, shown while the swarm builds the scene */
+    var floor = new THREE.Group();
+    var gridHelper = new THREE.GridHelper(44, 44, 0x4a5390, 0x252b57);
+    gridHelper.material.transparent = true; gridHelper.material.depthWrite = false; gridHelper.material.fog = true;
+    floor.add(gridHelper);
+    function axisLine(x, z, color) {
+      var g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-x, 0.002, -z), new THREE.Vector3(x, 0.002, z)]);
+      var l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: color, transparent: true, fog: true, depthWrite: false })); floor.add(l); return l;
+    }
+    var axX = axisLine(22, 0, 0xe0453a), axZ = axisLine(0, 22, 0x6fcf3e);
+    floor.position.set(0, -3.6, -3); floor.visible = false; scene.add(floor);
+    var floorK = 0, camOrbit = 0;
 
     /* ---------- back wall that catches real soft shadows ---------- */
     var wall = null;
@@ -208,16 +223,27 @@
           var k = pt.cur, e = k * k * (3 - 2 * k);
           pt.m.visible = k > 0.01;
           pt.m.scale.setScalar(Math.max(0.0001, pt.base * e));
+          var active = building && k > 0.04 && k < 0.96;
           pt.w.visible = k < 0.985;
-          pt.w.material.opacity = 0.9 * (1 - e);
+          pt.w.material.opacity = active ? 0.95 : 0.9 * (1 - e);
+          pt.w.material.color.setHex(active ? (Math.sin(t * 14) > 0 ? 0xffd08a : 0xff8a2a) : pt.w.userData.c || (pt.w.userData.c = pt.w.material.color.getHex()));
+          pt.v.visible = building && k < 0.985;
+          pt.v.material.opacity = active ? 1 : 0.9 * (1 - e);
         });
+        floorK += ((building ? 1 : 0) - floorK) * (building ? 0.08 : 0.04);
+        floor.visible = floorK > 0.01;
+        if (floor.visible) {
+          gridHelper.material.opacity = 0.75 * floorK; axX.material.opacity = floorK; axZ.material.opacity = floorK;
+          floor.position.z = -3 + (1 - floorK) * 2;
+        }
+        camOrbit += ((building ? Math.sin(gp * Math.PI) * 1.6 : 0) - camOrbit) * 0.05;
         dustK += ((building ? gp : 1) - dustK) * 0.08;
         pts.material.opacity = 0.85 * (0.15 + 0.85 * dustK);
         // the whole scene leans toward the pointer (eased) and drifts up with scroll
         ry += (M.x * 0.22 - ry) * 0.05; rx += (M.y * 0.12 - rx) * 0.05;
         hero.rotation.y = ry; hero.rotation.x = rx;
         hero.position.y = sy * 0.0016;
-        camera.position.x += (M.x * 1.6 - camera.position.x) * 0.05;
+        camera.position.x += (M.x * 1.6 + camOrbit - camera.position.x) * 0.05;
         camera.position.y += (-M.y * 1.6 - camera.position.y) * 0.05;
         camera.lookAt(0, 0, 0);
         canvas.style.opacity = (1 - Math.min(sy / 700, 1) * 0.5).toFixed(2);

@@ -45,6 +45,9 @@
     '#sw-log i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;vertical-align:middle}',
     '#sw-log em{font-style:normal;color:#fff;margin-right:6px}',
     '@keyframes swlog{from{opacity:0;transform:translateY(6px)}}',
+    '.sw-caret{display:inline-block;width:0;height:1em;vertical-align:text-bottom;position:relative}',
+    '.sw-caret::after{content:"";position:absolute;left:1px;top:.05em;bottom:0;width:2px;background:#f97316;box-shadow:0 0 8px #f97316;animation:swblink .5s steps(1) infinite}',
+    '@keyframes swblink{50%{opacity:0}}',
     '@media(max-width:991px){#topnav.navbar,#topnav.navbar.scrolled{padding:10px 0!important;transition:background .3s,border-color .3s!important}#topnav .navbar-toggler{min-width:44px;min-height:44px;transform:none!important;translate:none!important;touch-action:manipulation;-webkit-tap-highlight-color:transparent}}',
     '@media(max-width:600px){#sw-launch span{display:none}#sw-launch{padding:12px}#sw-bar{width:44px}#sw-hud{gap:8px;padding:9px 10px;bottom:12px}#sw-agents-txt,#sw-3d,#sw-log{display:none}.sw-tag{display:none}}'
   ].join('');
@@ -81,30 +84,72 @@
     '<div id="sw-layer"></div><div id="sw-log"></div>' +
     '<div id="sw-hud" role="toolbar" aria-label="Swarm Rebuild controls">' +
     '<div id="sw-dots"></div>' +
-    '<div id="sw-status"><span id="sw-agents-txt"><b id="sw-na">0</b> agents &nbsp;</span><span id="sw-msg">Scanning page...</span><span id="sw-3d"></span></div>' +
+    '<div id="sw-status"><span id="sw-agents-txt"><b id="sw-na">0</b> agents &nbsp;</span><span id="sw-msg">Scanning page...</span><span id="sw-hint"></span><span id="sw-3d"></span></div>' +
     '<div id="sw-bar"><span id="sw-fill"></span></div>' +
     '<button type="button" id="sw-tour" title="Camera follows the swarm">Tour</button>' +
     '<button type="button" id="sw-speed" title="Playback speed">1x</button>' +
-    '<button type="button" id="sw-snd" class="off" title="Sound on / off">Sound</button>' +
+    '<button type="button" id="sw-snd" title="Sound on / off">Sound on</button>' +
     '<button type="button" id="sw-x" title="Close" aria-label="Close">&#x2715;</button>' +
     '</div>';
   var $c = {}, $ = function (id) { return $c[id] || ($c[id] = root.querySelector('#' + id)); };
   var fxc = $('sw-fx'), ctx = fxc.getContext('2d');
+  if (!soundOn) { $('sw-snd').classList.add('off'); $('sw-snd').textContent = 'Sound off'; }
 
   /* ---------- state ---------- */
   var S = null;
-  var speeds = [1, 2, 4], speedIdx = 0, sound = false, follow = true, audio = null;
+  var speeds = [1, 2, 4], speedIdx = 0, follow = true;
 
-  function beep(f) {
-    if (!sound) return;
+  /* ---------- sound: synthesized with WebAudio (no files). On by default; browsers only allow audio after the first tap/click/key. ---------- */
+  var soundOn = true;
+  try { if (localStorage.getItem('rng-sw-sound') === 'off') soundOn = false; } catch (e) {}
+  var audio = null, master = null, noiseBuf = null, gateAt = {};
+  function ac() {
+    if (!soundOn) return null;
     try {
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      var o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-      o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.08);
-      g.gain.setValueAtTime(0.03, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.15);
-    } catch (e) {}
+      if (!audio) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audio = new AC();
+        master = audio.createGain(); master.gain.value = 0.6;
+        var comp = audio.createDynamicsCompressor(); master.connect(comp); comp.connect(audio.destination);
+        var n = Math.floor(audio.sampleRate * 0.6), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0);
+        for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+        noiseBuf = b;
+      }
+      if (audio.state === 'suspended') audio.resume();
+      return audio.state === 'running' ? audio : null;
+    } catch (e) { return null; }
   }
+  function gate(k, ms) { var n = performance.now(); if (n - (gateAt[k] || 0) < ms) return false; gateAt[k] = n; return true; }
+  function tone(type, f0, f1, dur, vol, delay) {
+    var a = ac(); if (!a) return;
+    var t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.03);
+  }
+  function noise(dur, vol, freq, q, delay) {
+    var a = ac(); if (!a) return;
+    var t = a.currentTime + (delay || 0), s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q || 1;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.2); s.stop(t + dur + 0.03);
+  }
+  var sfx = {
+    scan: function (dur) { tone('sawtooth', 90, 1100, dur, 0.04); tone('sine', 180, 2400, dur, 0.04); noise(dur, 0.05, 2200, 0.8); },
+    whoosh: function () { if (!gate('w', 90)) return; noise(0.14, 0.06, 700 + Math.random() * 1000, 1.2); },
+    key: function (nav) { if (!gate('k', 30)) return; noise(0.03, 0.1, nav ? 2200 : 3400, 3); tone('square', (nav ? 200 : 280) + Math.random() * 90, 110, 0.035, 0.025); },
+    done: function (i, nav) { if (!gate('d', 55)) return; var f = [262, 330, 392, 523, 659][i % 5] * (nav ? 1 : 1.5); tone('triangle', f, f, 0.16, 0.05); tone('sine', f * 2, f * 2, 0.1, 0.02); },
+    finish: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone('triangle', f, f, 0.55, 0.06, i * 0.09); tone('sine', f * 2, f * 2, 0.4, 0.02, i * 0.09); }); noise(0.6, 0.05, 6000, 0.6, 0.25); },
+    on: function () { tone('sine', 520, 780, 0.12, 0.06); }
+  };
+  // first tap / click / key unlocks audio (browser rule)
+  var unlockEv = ['pointerdown', 'touchstart', 'keydown'];
+  function unlock() {
+    if (ac()) { unlockEv.forEach(function (ev) { window.removeEventListener(ev, unlock, true); }); var m = document.getElementById('sw-hint'); if (m) m.textContent = ''; }
+  }
+  unlockEv.forEach(function (ev) { window.addEventListener(ev, unlock, true); });
 
   var LITE = window.innerWidth < 768 || (navigator.hardwareConcurrency || 8) <= 4;
   function set3D(active, p) { window.SWARM3D = { active: active, p: p }; }
@@ -193,6 +238,8 @@
     root.className = 'scan';
     requestAnimationFrame(function () { root.className = 'scan on'; });
     $('sw-msg').textContent = 'Scanning page...';
+    sfx.scan(LITE ? 1.8 : 2.8);
+    $('sw-hint').textContent = (soundOn && !ac()) ? ' \u00b7 tap for sound' : '';
     $('sw-3d').textContent = '';
     $('sw-fill').style.width = '0%';
     $('sw-tour').textContent = 'Tour';
@@ -241,6 +288,7 @@
     var dist = Math.hypot(ag.fx - ag.x, ag.fy - ag.y);
     ag.dur = Math.max(0.2, Math.min(0.6, dist / 1900));
     ag.t0 = S.t; ag.st = 'fly';
+    sfx.whoosh();
     if (!L.fixed) {
       var want = L.y - innerHeight * 0.38;
       if (want > S.scrollTarget) S.scrollTarget = want;
@@ -276,12 +324,14 @@
     var tp = L.tp;
     tp.a = document.createElement('span'); tp.b = document.createElement('span');
     tp.b.style.visibility = 'hidden'; tp.b.textContent = tp.text;
-    L.el.replaceChild(tp.a, tp.node); L.el.appendChild(tp.b);
+    tp.c = document.createElement('i'); tp.c.className = 'sw-caret'; tp.n = 0;
+    L.el.replaceChild(tp.a, tp.node); L.el.appendChild(tp.c); L.el.appendChild(tp.b);
   }
   function stepType(L, k) {
     var tp = L.tp;
     if (!tp || !tp.a) return;
     var n = Math.floor(tp.text.length * k);
+    if (n !== tp.n) { if (n % 2 === 0) sfx.key(L.nav); tp.n = n; }
     tp.a.textContent = tp.text.slice(0, n); tp.b.textContent = tp.text.slice(n);
   }
   function endType(L) {
@@ -289,7 +339,8 @@
     if (!tp || !tp.a) return;
     if (tp.a.parentNode === L.el) { L.el.replaceChild(tp.node, tp.a); }
     if (tp.b && tp.b.parentNode === L.el) L.el.removeChild(tp.b);
-    tp.a = tp.b = null;
+    if (tp.c && tp.c.parentNode === L.el) L.el.removeChild(tp.c);
+    tp.a = tp.b = tp.c = null;
   }
 
   /* Each kind of layer is built in its own way. */
@@ -435,7 +486,7 @@
             ag.st = 'build'; ag.t0 = S.t;
             var T = ag.task, rr = vr(T);
             T.tp = prepType(T);
-            ag.dur = T.tp ? Math.max(0.28, Math.min(1.1, T.tp.text.trim().length * 0.011)) : 0.18 + Math.min(0.42, (rr.width * rr.height) / 700000);
+            ag.dur = T.tp ? Math.max(0.32, Math.min(1.4, T.tp.text.trim().length * 0.016)) : 0.18 + Math.min(0.42, (rr.width * rr.height) / 700000);
             if (T.nav) ag.dur = ag.dur * 2.4 + 0.3;   // the navigation is built slowly so the swarm can be seen doing it
             if (T.tp) beginType(T);
             begin(T, ag.dur, sp);
@@ -458,7 +509,7 @@
             log(DT, ag, kindOf(DT), DT.tp ? DT.tp.text.trim().length + ' chars' : Math.round(rb.width) + '×' + Math.round(rb.height));
             DT.done = true; DT.busy = false;
             burst(Math.max(rb.left + 4, Math.min(rb.right, ag.x)), Math.max(rb.top + 4, Math.min(rb.bottom, ag.y)), ag.col);
-            beep(360 + (S.done % 8) * 60);
+            sfx.done(S.done, DT.nav);
             S.done++;
             ag.box.style.display = 'none'; ag.task = null; ag.st = 'idle'; ag.wait = 0;
           }
@@ -486,6 +537,7 @@
 
       if (S.done >= S.layers.length && !S.finishAt) {
         S.finishAt = S.t;
+        sfx.finish();
         restore();
         set3D(true, 1);
         $('sw-msg').innerHTML = 'Rebuild complete &middot; <b>' + S.layers.length + '</b> layers';
@@ -544,9 +596,11 @@
     this.textContent = speeds[speedIdx] + 'x';
   });
   $('sw-snd').addEventListener('click', function () {
-    sound = !sound;
-    this.classList.toggle('off', !sound);
-    if (sound) beep(520);
+    soundOn = !soundOn;
+    try { localStorage.setItem('rng-sw-sound', soundOn ? 'on' : 'off'); } catch (e) {}
+    this.classList.toggle('off', !soundOn);
+    this.textContent = soundOn ? 'Sound on' : 'Sound off';
+    if (soundOn) { ac(); sfx.on(); }
   });
   $('sw-tour').addEventListener('click', function () {
     if (S && S.finishAt) { stop(); start(); return; }
