@@ -21,7 +21,10 @@
     '#sw-root.scan #sw-core{opacity:1;animation:swpulse 1.6s ease-in-out infinite}',
     '@keyframes swpulse{50%{box-shadow:0 0 60px rgba(249,115,22,.55);transform:scale(1.06)}}',
     '.sw-agent{position:absolute;left:0;top:0;width:22px;height:22px;will-change:transform;filter:drop-shadow(0 2px 5px rgba(0,0,0,.65))}',
-    '.sw-agent svg{width:22px;height:22px;display:block}',
+    '.sw-agent svg{width:22px;height:22px;display:none;transition:transform .08s}',
+    '.sw-agent[data-m=arrow] .m-arrow,.sw-agent[data-m=cross] .m-cross,.sw-agent[data-m=ibeam] .m-ibeam{display:block}',
+    '.sw-agent .m-cross,.sw-agent .m-ibeam{margin:-9px 0 0 -8px}',
+    '.sw-agent.press svg{transform:scale(.78) translate(1px,1px)}',
     '.sw-tag{position:absolute;left:18px;top:16px;font:700 10px/1 Inter,sans-serif;padding:3px 7px;border-radius:6px;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.4)}',
     '.sw-box{position:absolute;left:0;top:0;border:1.5px solid #3b82f6;display:none;will-change:transform;border-radius:2px}',
     '.sw-box i{position:absolute;width:7px;height:7px;background:#fff;border:1.5px solid currentColor}',
@@ -63,6 +66,9 @@
   var COLORS = ['#6366f1', '#f97316', '#22d3ee', '#ff4d6d', '#a3e635', '#facc15', '#c084fc', '#38bdf8', '#fb7185', '#34d399'];
   var NAMES = ['Layout', 'Type', 'Color', 'Spacing', 'Motion', 'Assets', 'Icons', 'Grid', 'Shadow', 'Radius', 'Links', 'Forms', 'Depth', 'Light', 'Glass', 'Chrome', 'Scroll', 'Hover', 'Sync'];
   var CURSOR = '<svg viewBox="0 0 24 24"><path d="M3 2l17 8.2-7.2 2.2L10 20z" fill="COL" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  var CURSOR_CROSS = '<svg class="m-cross" viewBox="0 0 24 24"><path d="M12 2.5v19M2.5 12h19" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M12 2.5v19M2.5 12h19" stroke="COL" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="12" cy="12" r="3" fill="none" stroke="#fff" stroke-width="1.2"/></svg>';
+  var CURSOR_IBEAM = '<svg class="m-ibeam" viewBox="0 0 24 24"><path d="M8 3h8M8 21h8M12 3v18" stroke="#fff" stroke-width="4.2" stroke-linecap="round" fill="none"/><path d="M8 3h8M8 21h8M12 3v18" stroke="COL" stroke-width="2" stroke-linecap="round" fill="none"/></svg>';
+  function setMode(ag, m) { if (ag.m !== m) { ag.m = m; ag.node.setAttribute('data-m', m); } }
   function ink(hex) {
     var n = parseInt(hex.slice(1), 16);
     return (((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000) > 150 ? '#0b0d1a' : '#fff';
@@ -170,6 +176,8 @@
       [523, 659, 784, 1047, 1319].forEach(function (f, k) { tone('triangle', f, f, 0.7, 0.06, k * 0.08, (k - 2) * 0.35, 0.5); tone('sine', f * 2, f * 2, 0.5, 0.02, k * 0.08, (k - 2) * 0.35, 0.5); });
       noise(0.8, 0.05, 6000, 0.6, 0.25, 0, 0.5);
     },
+    click: function (x) { if (!gate('c', 40)) return; var pn = panOf(x); noise(0.025, 0.09, 4200, 2, 0, pn); tone('square', 900, 420, 0.03, 0.03, 0, pn); },
+    back: function (x) { if (!gate('b', 40)) return; noise(0.03, 0.08, 1500, 2, 0, panOf(x)); tone('square', 150, 90, 0.04, 0.025, 0, panOf(x)); },
     on: function () { tone('sine', 520, 780, 0.12, 0.06); },
     // low machine hum that rises while the swarm builds
     droneStart: function () {
@@ -255,7 +263,7 @@
     launch.classList.add('hide');
     var layerBox = $('sw-layer');
     layerBox.innerHTML = '';
-    var nAgents = Math.max(6, Math.min(LITE ? 8 : 19, Math.round(layers.length / 20)));
+    var nAgents = Math.max(6, Math.min(LITE ? 8 : 19, Math.round(layers.length / 14)));
     if (LITE && speedIdx === 0) { speedIdx = 1; $('sw-speed').textContent = '2x'; }
     var dots = $('sw-dots'); dots.innerHTML = '';
     for (var d = 0; d < Math.min(4, nAgents); d++) dots.innerHTML += '<span style="background:' + COLORS[d] + '"></span>';
@@ -266,14 +274,15 @@
       var colr = COLORS[a % COLORS.length];
       var node = document.createElement('div');
       node.className = 'sw-agent';
-      node.innerHTML = CURSOR.replace('COL', colr) + '<span class="sw-tag" style="background:' + colr + ';color:' + ink(colr) + '">' + NAMES[a % NAMES.length] + '</span>';
+      node.setAttribute('data-m', 'arrow');
+      node.innerHTML = CURSOR.replace('COL', colr).replace('<svg ', '<svg class="m-arrow" ') + CURSOR_CROSS.replace(/COL/g, colr) + CURSOR_IBEAM.replace(/COL/g, colr) + '<span class="sw-tag" style="background:' + colr + ';color:' + ink(colr) + '">' + NAMES[a % NAMES.length] + '</span>';
       var box = document.createElement('div');
       box.className = 'sw-box';
       box.style.borderColor = colr; box.style.color = colr; box.style.background = rgba(colr, 0.09);
       box.innerHTML = '<i></i><i></i><i></i><i></i><b style="background:' + colr + ';color:' + ink(colr) + '"></b>';
       layerBox.appendChild(box); layerBox.appendChild(node);
       agents.push({
-        node: node, box: box, label: box.lastChild, col: colr, trail: [],
+        node: node, box: box, label: box.lastChild, col: colr, trail: [], m: 'arrow',
         x: innerWidth / 2 + (Math.random() - 0.5) * 60, y: innerHeight / 2 + (Math.random() - 0.5) * 60,
         ph: Math.random() * 6.28, st: 'scan', task: null, t0: 0, dur: 0, fx: 0, fy: 0
       });
@@ -302,7 +311,7 @@
   }
   function restore() {
     if (!S) return;
-    S.layers.forEach(function (L) { endType(L); L.el.style.visibility = L.orig; });
+    S.layers.forEach(function (L) { endType(L); if (L.drag) L.el.style.clipPath = ''; L.el.style.visibility = L.orig; });
     showNav();
   }
 
@@ -320,6 +329,7 @@
     launch.classList.remove('hide');
   }
 
+  function shake(ag, ax) { var q = S.t * 9 + ag.ph * (ax ? 2.1 : 1); return Math.sin(q * 1.7) * 0.5 + Math.sin(q * 3.3 + 1.3) * 0.28; }
   function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 
   /* viewport rect from the rect cached at scan time (no layout reads while building) */
@@ -333,10 +343,18 @@
     ag.task = L; L.busy = true;
     var r = vr(L);
     ag.sx = ag.x; ag.sy = ag.y;
-    ag.fx = r.left + Math.min(r.width, 40) * 0.5 + Math.random() * Math.max(0, Math.min(r.width, 160) - 40);
-    ag.fy = r.top + Math.min(r.height, 24) * 0.5 + Math.random() * Math.max(0, Math.min(r.height, 80) - 24);
-    var dist = Math.hypot(ag.fx - ag.x, ag.fy - ag.y);
-    ag.dur = Math.max(0.2, Math.min(0.6, dist / 1900));
+    L.tp = prepType(L);
+    L.drag = !L.tp && !L.nav && typeof L.el.getTotalLength !== 'function' && r.width >= 24 && r.height >= 14;
+    ag.fx = L.drag ? r.left + 2 + Math.random() * 4 : r.left + Math.min(r.width, 40) * 0.5 + Math.random() * Math.max(0, Math.min(r.width, 160) - 40);
+    ag.fy = L.drag ? Math.max(76, r.top + 2 + Math.random() * 4) : r.top + Math.min(r.height, 24) * 0.5 + Math.random() * Math.max(0, Math.min(r.height, 80) - 24);
+    var dx = ag.fx - ag.x, dy = ag.fy - ag.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, side = Math.random() < 0.5 ? -1 : 1;
+    var bow = d * (0.07 + Math.random() * 0.15) * side, os = (d > 160 && Math.random() < 0.7) ? Math.min(22, d * 0.035) : 0;
+    ag.c1x = ag.x + dx * 0.28 - uy * bow; ag.c1y = ag.y + dy * 0.28 + ux * bow;      // curved, hand-like path (cubic bezier)
+    ag.c2x = ag.fx - dx * 0.22 - uy * bow * 0.35; ag.c2y = ag.fy - dy * 0.22 + ux * bow * 0.35;
+    ag.ex = ag.fx + ux * os; ag.ey = ag.fy + uy * os;                                  // long moves overshoot a little, then correct
+    ag.aimDur = (os ? 0.09 : 0.04) + Math.random() * 0.08;
+    var tgt = Math.max(28, Math.min(r.width, r.height, 120));
+    ag.dur = Math.max(0.16, Math.min(0.7, 0.13 + 0.07 * Math.log(d / tgt + 1) / Math.LN2)) * (0.9 + Math.random() * 0.25);  // Fitts' law
     ag.t0 = S.t; ag.st = 'fly';
     sfx.whoosh(ag.x);
     if (!L.fixed) {
@@ -380,19 +398,47 @@
     if (nodes.length !== 1 || nodes[0].nodeType !== 3 || nodes[0].nodeValue.trim().length < 2) return null;
     return { node: nodes[0], text: nodes[0].nodeValue, a: null, b: null };
   }
+  var KEYROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+  function nearKey(ch) {                                  // a neighbouring key, like a real mistype
+    var lo = ch.toLowerCase(), r, c;
+    for (r = 0; r < 3; r++) { c = KEYROWS[r].indexOf(lo); if (c > -1) { var o = KEYROWS[r].charAt(c + (c > 0 && Math.random() < 0.5 ? -1 : 1) || c) || 'e'; return ch === lo ? o : o.toUpperCase(); } }
+    return 'e';
+  }
+  /* typing script: uneven rhythm, pauses after words and punctuation, hesitations and the odd typo that gets backspaced */
+  function typeFrames(text) {
+    var f = [], n = text.length, i, typoAt = (n > 10 && Math.random() < 0.45) ? 3 + Math.floor(Math.random() * (n - 6)) : -1, tot = 0;
+    for (i = 1; i <= n; i++) {
+      var w = 0.7 + Math.random() * 0.8, prev = text.charAt(i - 2);
+      if (/[\s.,;:!?]/.test(prev)) w += 0.9;
+      if (Math.random() < 0.04) w += 1.4;
+      if (i - 1 === typoAt && /[A-Za-z]/.test(text.charAt(i - 1))) {
+        f.push({ n: i - 1, a: text.slice(0, i - 1) + nearKey(text.charAt(i - 1)), w: w, bad: true });
+        f.push({ n: i - 1, a: text.slice(0, i - 1), w: 1.7, back: true });
+        w = 0.8;
+      }
+      f.push({ n: i, a: text.slice(0, i), w: w });
+    }
+    for (i = 0; i < f.length; i++) { tot += f[i].w; f[i].c = tot; }
+    f.tot = tot; return f;
+  }
   function beginType(L) {
     var tp = L.tp;
     tp.a = document.createElement('span'); tp.b = document.createElement('span');
     tp.b.style.visibility = 'hidden'; tp.b.textContent = tp.text;
     tp.c = document.createElement('i'); tp.c.className = 'sw-caret'; tp.n = 0;
+    tp.frames = typeFrames(tp.text); tp.fi = -1;
     L.el.replaceChild(tp.a, tp.node); L.el.appendChild(tp.c); L.el.appendChild(tp.b);
   }
   function stepType(L, k) {
     var tp = L.tp;
     if (!tp || !tp.a) return;
-    var n = Math.floor(tp.text.length * k);
-    if (n !== tp.n) { if (n % 2 === 0) sfx.key(L.nav, L.r.l + Math.min(L.r.w, 640) * k); tp.n = n; }
-    tp.a.textContent = tp.text.slice(0, n); tp.b.textContent = tp.text.slice(n);
+    var f = tp.frames, want = k * f.tot, fi = Math.max(0, tp.fi);
+    while (fi < f.length - 1 && f[fi].c < want) fi++;
+    if (k >= 1) fi = f.length - 1;
+    if (fi === tp.fi) return;
+    var fr = f[fi], x = L.r.l + Math.min(L.r.w, 640) * k;
+    if (fr.back) sfx.back(x); else if (fi % 2 === 0 || fr.bad) sfx.key(L.nav, x);
+    tp.fi = fi; tp.a.textContent = fr.a; tp.b.textContent = tp.text.slice(fr.n);
   }
   function endType(L) {
     var tp = L.tp;
@@ -420,6 +466,11 @@
         return;
       }
       var cs = getComputedStyle(el), noFilter = cs.filter === 'none';
+      if (L.drag) {
+        el.style.clipPath = 'inset(0 100% 100% 0)';
+        if (noFilter) el.animate([{ filter: 'brightness(1.7) blur(6px)' }, { filter: 'brightness(1) blur(0px)' }], { duration: ms, easing: 'ease-out' });
+        return;
+      }
       if (typeof el.getTotalLength === 'function') {            // svg shape: the outline is drawn, then filled
         var len = el.getTotalLength();
         el.animate([{ strokeDasharray: len, strokeDashoffset: len, fillOpacity: 0 }, { strokeDasharray: len, strokeDashoffset: 0, fillOpacity: 0, offset: 0.7 }, { strokeDasharray: len, strokeDashoffset: 0, fillOpacity: 1 }], { duration: ms, easing: 'ease-out' });
@@ -555,50 +606,62 @@
       for (i = 0; i < S.agents.length; i++) {
         ag = S.agents[i];
         if (ag.st === 'idle') {
-          ag.wait -= dt;
+          ag.wait -= dt; ag.x += shake(ag, 0) * 0.3; ag.y += shake(ag, 1) * 0.3;
           if (ag.wait <= 0 && !claim(ag)) { ag.st = 'gone'; }
         } else if (ag.st === 'fly') {
-          var k = Math.min(1, (S.t - ag.t0) / ag.dur), e = ease(k);
-          // curved flight path
-          var bend = Math.sin(k * 3.1416) * 26 * ((i % 2) ? 1 : -1);
-          ag.x = ag.sx + (ag.fx - ag.sx) * e + bend * 0.5;
-          ag.y = ag.sy + (ag.fy - ag.sy) * e - bend;
-          if (k >= 1) {
+          var k = Math.min(1, (S.t - ag.t0) / ag.dur), e = k * k * k * (10 - 15 * k + 6 * k * k), u = 1 - e;   // minimum-jerk speed profile
+          ag.x = u * u * u * ag.sx + 3 * u * u * e * ag.c1x + 3 * u * e * e * ag.c2x + e * e * e * ag.ex + shake(ag, 0) * (1 - e);
+          ag.y = u * u * u * ag.sy + 3 * u * u * e * ag.c1y + 3 * u * e * e * ag.c2y + e * e * e * ag.ey + shake(ag, 1) * (1 - e);
+          if (k >= 1) { ag.st = 'aim'; ag.t0 = S.t; }
+        } else if (ag.st === 'aim') {
+          var ka = Math.min(1, (S.t - ag.t0) / ag.aimDur), ea = ease(ka);
+          ag.x = ag.ex + (ag.fx - ag.ex) * ea + shake(ag, 0) * 0.6; ag.y = ag.ey + (ag.fy - ag.ey) * ea + shake(ag, 1) * 0.6;
+          if (ka >= 1) {
+            ag.pressUntil = S.t + 0.14; ag.node.classList.add('press');                  // the "click"
+            if (S.rings.length < 30) S.rings.push({ x: ag.x, y: ag.y, r: 2, life: 0.7, col: '#ffffff', spd: 95 });
+            sfx.click(ag.x);
             ag.st = 'build'; ag.t0 = S.t;
             var T = ag.task, rr = vr(T);
-            T.tp = prepType(T);
-            ag.dur = T.tp ? Math.max(0.32, Math.min(1.4, T.tp.text.trim().length * 0.016)) : 0.18 + Math.min(0.42, (rr.width * rr.height) / 700000);
-            if (T.nav) ag.dur = ag.dur * 2.4 + 0.3;   // the navigation is built slowly so the swarm can be seen doing it
+            setMode(ag, 'arrow'); ag.nextMode = T.tp ? 'ibeam' : (T.drag ? 'cross' : 'arrow');   // after the click the cursor becomes the tool: I-beam to type, crosshair to draw a box
+            ag.dur = T.tp ? Math.max(0.32, Math.min(1.9, T.tp.text.trim().length * 0.021)) : (T.drag ? 0.35 + Math.min(0.75, (rr.width * rr.height) / 450000) : 0.18 + Math.min(0.42, (rr.width * rr.height) / 700000));
+            if (T.nav) ag.dur = ag.dur * 2.2 + 0.3;   // the navigation is built slowly so the swarm can be seen doing it
             if (T.tp) beginType(T);
             begin(T, ag.dur, sp);
-            ag.label.textContent = describe(T.el) + ' · ' + Math.round(rr.width) + ' × ' + Math.round(rr.height);
+            ag.desc = describe(T.el);
+            ag.label.textContent = ag.desc + ' · ' + Math.round(rr.width) + ' × ' + Math.round(rr.height);
             ag.box.style.display = 'block';
           }
         } else if (ag.st === 'build') {
-          var rb = vr(ag.task);
-          ag.box.style.width = rb.width + 'px'; ag.box.style.height = rb.height + 'px';
+          var rb = vr(ag.task), dgl = ag.task.drag, kk0 = Math.min(1, (S.t - ag.t0) / ag.dur), ed0 = dgl ? ease(kk0) : 1;
+          ag.box.style.width = (rb.width * ed0) + 'px'; ag.box.style.height = (rb.height * ed0) + 'px';
           ag.box.style.transform = 'translate(' + rb.left + 'px,' + rb.top + 'px)';
+          if (dgl) { ag.label.textContent = ag.desc + ' · ' + Math.round(rb.width * ed0) + ' × ' + Math.round(rb.height * ed0); var cp = ((1 - ed0) * 100).toFixed(1) + '%'; ag.task.el.style.clipPath = 'inset(0 ' + cp + ' ' + cp + ' 0)'; }
           var kk = Math.min(1, (S.t - ag.t0) / ag.dur);
           if (ag.task.tp) {
             stepType(ag.task, kk);
             ag.x += (rb.left + Math.min(rb.width, 640) * kk + 6 - ag.x) * Math.min(1, dt * 14);
             ag.y += (rb.top + Math.min(rb.height, 40) * 0.6 - ag.y) * Math.min(1, dt * 14);
-          } else { ag.x += Math.sin(S.t * 14 + ag.ph) * 0.5; ag.y += Math.cos(S.t * 11 + ag.ph) * 0.4; }
+          } else if (dgl) {   // the cursor drags a rectangle open from corner to corner, the element appears inside it
+            var ed = ease(kk), dxm = Math.max(10, Math.min(W - 10, rb.left + rb.width * ed)), dym = Math.max(70, Math.min(H - 10, rb.top + rb.height * ed));
+            ag.x += (dxm - ag.x) * Math.min(1, dt * 16) + shake(ag, 0) * 0.3; ag.y += (dym - ag.y) * Math.min(1, dt * 16) + shake(ag, 1) * 0.3;
+          } else { ag.x += shake(ag, 0) * 0.4; ag.y += shake(ag, 1) * 0.4; }
           if (kk >= 1) {
             var DT = ag.task;
             endType(DT);
+            if (DT.drag) DT.el.style.clipPath = '';
             log(DT, ag, kindOf(DT), DT.tp ? DT.tp.text.trim().length + ' chars' : Math.round(rb.width) + '×' + Math.round(rb.height));
             DT.done = true; DT.busy = false;
             burst(Math.max(rb.left + 4, Math.min(rb.right, ag.x)), Math.max(rb.top + 4, Math.min(rb.bottom, ag.y)), ag.col);
             sfx.done(S.done, DT.nav, ag.x);
             S.done++;
-            ag.box.style.display = 'none'; ag.task = null; ag.st = 'idle'; ag.wait = 0;
+            ag.box.style.display = 'none'; ag.task = null; ag.st = 'idle'; ag.nextMode = null; setMode(ag, 'arrow'); ag.wait = Math.random() < 0.08 ? 0.25 + Math.random() * 0.2 : 0.03 + Math.random() * 0.14;   // short human pause between jobs
           }
         } else if (ag.st === 'gone') {
           ag.x += (W * 0.5 + Math.cos(ag.ph) * W * 0.6 - ag.x) * dt * 1.2;
           ag.y += (-60 - ag.y) * dt * 1.2;
           ag.node.style.opacity = Math.max(0, parseFloat(ag.node.style.opacity || 1) - dt * 1.2);
         }
+        if (ag.pressUntil && S.t > ag.pressUntil) { ag.pressUntil = 0; ag.node.classList.remove('press'); if (ag.st === 'build' && ag.nextMode) setMode(ag, ag.nextMode); }
         if (ag.st !== 'scan') place(ag, 0);
       }
       var phTxt = S.done < S.navCount ? 'Navigation' : 'Page', phEl = document.getElementById('sw-ph');
@@ -654,7 +717,7 @@
     }
     for (i = S.rings.length - 1; i >= 0; i--) {
       var rn = S.rings[i];
-      rn.r += (rn.big ? 620 : 150) * rdt; if (rn.r > 0) rn.life -= rdt * (rn.big ? 0.8 : 1.9);
+      rn.r += (rn.spd || (rn.big ? 620 : 150)) * rdt; if (rn.r > 0) rn.life -= rdt * (rn.big ? 0.8 : 1.9);
       if (rn.life <= 0) S.rings.splice(i, 1);
     }
     draw(scanP);
