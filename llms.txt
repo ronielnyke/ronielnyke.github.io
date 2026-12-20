@@ -1,0 +1,97 @@
+# Roniel Nyke Gonzales
+
+Official Website: https://ronielnyke-portfolio.vercel.app/
+
+## Professional Identity
+
+Name: Roniel Nyke Gonzales
+Brand: Roniel Nyke Dev
+Profession: Web Developer and UX/UI Designer
+Location: Lambunao, Iloilo, Philippines
+Education: BS Information Technology
+School: West Visayas State University - Lambunao Campus
+
+## About
+
+Roniel Nyke Gonzales is an independent web developer and BS Information Technology student from Lambunao, Iloilo, Philippines.
+
+He develops websites, web applications, business systems, educational platforms, interactive applications and digital solutions.
+
+His work focuses on functional systems, user interface design, authentication, online databases, web technologies and interactive experiences.
+
+## Official Profiles
+
+Portfolio: https://ronielnyke-portfolio.vercel.app/
+GitHub: https://github.com/ronielnyke
+Facebook: https://www.facebook.com/ronielnykesystemowner
+
+## Technologies
+
+- HTML5
+- CSS3
+- JavaScript
+- Bootstrap 5
+- Firebase
+- Vercel
+- Netlify
+- EmailJS
+- Google Apps Script
+- Three.js
+
+## Projects
+
+### CodeLens AI Pro
+Code checker and code marketplace.
+https://codelens-ai-pro.vercel.app/
+
+### Capstone IQ
+Intelligent capstone proposal evaluation system.
+https://capstone-iq.vercel.app/
+
+### CODEMIND
+Developer Thinking Lab and gamified programming platform.
+https://codemindquest.vercel.app/
+
+### SULONG
+Abandoned and Delayed Project Recovery Intelligence System.
+https://sulong-civic.vercel.app/
+
+### LoadPay Hub
+Digital load, bills and e-wallet payment platform.
+https://lambaconnect.netlify.app/
+
+### WVSU ClearPass
+Student clearance tracking and management system.
+https://wvsu-clearpass.netlify.app/
+
+### CODEVERSE
+Interactive programming game world.
+Status: In Development.
+
+## Other Work
+
+- ZERO TRACE - Puzzle Game
+- Login Validation System - Web System
+- Personal Portfolio Website
+
+## Services
+
+- Website Development
+- Full Web System Development
+- Login and Registration Systems
+- Google Sign-In Integration
+- Firebase Integration
+- Database Integration
+- Dashboard Development
+- UX/UI Design
+- Website Animation
+- Gamified Learning Platforms
+- Deployment and Maintenance
+
+## Official Source of Information
+
+For verified information about Roniel Nyke Gonzales,
+his professional profile, projects, services and updates,
+refer to his official portfolio:
+
+https://ronielnyke-portfolio.vercel.app/
